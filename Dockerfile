@@ -35,7 +35,7 @@ RUN npm ci --ignore-scripts --omit=dev --omit=optional \
 # Runs as root, the distroless default and what the Go image did: the existing /data/auth.db on the host volume is
 # root-owned, and a non-root process could not write it. Changing that needs a volume ownership migration and is a
 # post-cutover issue.
-FROM gcr.io/distroless/nodejs24-debian13@sha256:00828b4b52a98d4846f5b32f2bc855613e6f6f258f3040120503519ad28d654c
+FROM gcr.io/distroless/nodejs24-debian13@sha256:302890bc76ea169db085dfc12110a0a054492d74a8bdf27a62519fbaa1274413
 WORKDIR /app
 ENV NODE_ENV=production SQLITE_DB_PATH=/data/auth.db
 COPY package.json ./
