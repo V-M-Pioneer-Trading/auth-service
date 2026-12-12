@@ -72,7 +72,7 @@ Verified against 2d25f28 2026-10-29.
 ## Patterns
 - New route = tsoa controller; middleware order is load-bearing, no body or query parser. `src/server.ts:109-137`
 - Each Go-parity piece has a recorded-verdict test. `CLAUDE.md:84-107`
-- Lint: `eslint . --max-warnings 0` `package.json:14`; `base()` from eslint-config tarball v1.1.0 `eslint.config.mjs:1`, `package.json:32`; generated routes get `@ts-nocheck` `scripts/codegen.cjs:1-4`; strict tsconfig plus `exactOptionalPropertyTypes` `tsconfig.json`.
+- Lint: `eslint . --max-warnings 0` `package.json:14`; `base()` from eslint-config tarball v1.2.0 `eslint.config.mjs:1`, `package.json:32`; generated routes get `@ts-nocheck` `scripts/codegen.cjs:1-4`; strict tsconfig plus `exactOptionalPropertyTypes` `tsconfig.json`.
 
 ## Traps
 - `contract/` never edited to pass; lint ignores it. `CLAUDE.md:6-7`, `eslint.config.mjs:6`
