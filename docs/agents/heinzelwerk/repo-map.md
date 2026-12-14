@@ -75,7 +75,7 @@ Verified against 2d25f28 2026-10-29.
 - Lint: `eslint . --max-warnings 0` `package.json:14`; `base()` from eslint-config tarball v1.2.0 `eslint.config.mjs:1`, `package.json:32`; generated routes get `@ts-nocheck` `scripts/codegen.cjs:1-4`; strict tsconfig plus `exactOptionalPropertyTypes` `tsconfig.json`.
 
 ## Traps
-- `contract/` never edited to pass; lint ignores it. `CLAUDE.md:6-7`, `eslint.config.mjs:6`
+- `contract/` never edited to pass; lint ignores it. `CLAUDE.md:6-7`, `eslint.config.mjs:5`
 - Contract pins `suite=330 pass=293 dynamic-skips=37`. `contract-skip.expected:6-9`
 - Never extend `scripts/cutover-probe.mjs` to call `register`/`agent-token` with an `agent:reset` session: resets the game account. `CLAUDE.md:53-54`
 - Dependabot PR is red until `snapshot:deps` is committed. `CLAUDE.md:74`
