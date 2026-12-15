@@ -6,6 +6,7 @@ How heinzelwerk agents work in this repo. Mode rules (single repo vs workspace) 
 - **Backend paths**: whole repo except `contract/` (`src/`, `scripts/`, `Dockerfile`, `openapi.json`, `.github/`)
 - **Worktree setup** (run once in every new task worktree): `npm ci --ignore-scripts`
 - **Checks** (validator runs every one, in order; copied from CI, quiet flags only; a status note goes after the closing backtick, never inside the span, which must run as pasted):
+  - `actionlint` (local equivalent of the CI step, which downloads actionlint 1.7.12 into `$RUNNER_TEMP` and checks its sha256; install shellcheck first, else the local run skips the `run:` script checks (verified 2026-10-29 @ cd0b1eb: `command -v shellcheck` → not found))
   - `npm run check:deps`
   - `npm audit --audit-level=high`
   - `npm run typecheck`
@@ -28,8 +29,8 @@ How heinzelwerk agents work in this repo. Mode rules (single repo vs workspace) 
   - `src/db/schema.ts:1-24`: SQLite `credential` and `registration_history`, no migrations, Go-identical DDL for rollback; image runs as root on a root-owned volume (`Dockerfile:35-37`)
   - `contract/**`: pinned parity suite; never edit to make code pass (`CLAUDE.md:6-7`, `:199`); `contract-skip.expected:6-9` pins counts
   - `contract/fixtures/introspection.json`: sha256-pinned vendored copy (`contract/fixtures/SOURCE.txt:3-6`)
-  - `.github/workflows/container.yml:147-297`: a merge to `main` deploys to production (arm64 image, GHCR, SSM document `auth-service-bootstrap-i-011b6b82a9072a385` `:258`, sent at `:266-269`); only job with `id-token: write` (`:159-162`)
-  - `.github/workflows/container.yml` job names `ts-checks` (:46), `test` (:66), `contract` (:107): required checks, never rename (`:41-42`, `CLAUDE.md:36-42`)
+  - `.github/workflows/container.yml:168-320`: a merge to `main` deploys to production (arm64 image, GHCR, SSM document `auth-service-bootstrap-i-011b6b82a9072a385` `:281`, sent at `:289-292`); only job with `id-token: write` (`:180-183`)
+  - `.github/workflows/container.yml` job names `ts-checks` (:46), `test` (:83), `contract` (:126): required checks, never rename (`:41-42`, `CLAUDE.md:36-42`)
   - `package.json`, `package-lock.json`, `allowed-dependencies.txt`, `dependency-snapshot.txt`, `scripts/check-dependencies.cjs`: dependency gate (decision 23); lockfile change needs `npm run snapshot:deps` (`CLAUDE.md:57-74`)
   - `Dockerfile:19-20`: runtime tree test fails if `@hapi/` or `@types/` is loaded
   - `scripts/find-native.cjs`: the production-tree guard against compiled code; the image build fails on a hit (`Dockerfile:24-26`)
@@ -37,7 +38,7 @@ How heinzelwerk agents work in this repo. Mode rules (single repo vs workspace) 
   - `scripts/cutover-deploy-rc.ps1`, `scripts/cutover-hostcheck.ps1`: run against the production host over SSM; the deploy script sends the bootstrap document with an `imageTag` (`scripts/cutover-deploy-rc.ps1:159-160`, `scripts/cutover-hostcheck.ps1:63`)
   - Go-parity helpers `src/http/goForm.ts`, `src/goTime.ts`, `src/goJson.ts`, `src/m2m/goJson.ts`, `src/spacetraders/location.ts`, `src/http/muxCompat.ts`: each answers like Go on inputs the contract pins; replacing one with a standard-library equivalent changes verdicts (`CLAUDE.md:93-105`, `:109-122`)
 - **Contracts** (see team-modes **Contract changes**; validator checks every diff touching these):
-  - API: `openapi.json` (committed, `npm run openapi`; synced to meta `../meta/openapi/auth-service.json` by `.github/workflows/container.yml:302-307`) = single source of truth backend ↔ frontend · provider backend
+  - API: `openapi.json` (committed, `npm run openapi`; synced to meta `../meta/openapi/auth-service.json` by `.github/workflows/container.yml:325-330`) = single source of truth backend ↔ frontend · provider backend
   - Provided: `POST /auth/v1/introspect` (`src/controllers/introspect.controller.ts:26`), `GET /auth/v1/token` (`src/controllers/vault.controller.ts:34`), `POST /auth/v1/m2m-token` (`src/controllers/m2m.controller.ts:22`), `POST /api/auth/v1/agent-token` and `/register` (`src/controllers/operator.controller.ts:52`, `:75`), health/status routes · consumers: every service via clerk-client (`/introspect`); st-gateway (`../st-gateway/src/authServiceClient.ts:65`, `/token`); automation-service, ai-service (`/m2m-token`, `src/config.ts:33-34`); command-interface (only `GET /api/auth/health`, `../command-interface/src/api/healthService.ts:45`)
   - Consumed: SpaceTraders via st-gateway `{ST_GATEWAY_URL}/proxy` (`src/config.ts:276`, `src/spacetraders/client.ts:196-210`) · provider st-gateway; Clerk `POST /v1/m2m_tokens` (`src/m2m/clerk.ts:5`) · provider Clerk
   - Vendored: `contract/fixtures/introspection.json`, copy of meta `../meta/fixtures/introspection.json`, fixture v7, pinned in `contract/fixtures/SOURCE.txt:3-6`, asserted by `src/__tests__/introspectionFixture.test.ts:204-212` and `contract/tests/introspect-fixture.test.ts`; re-vendor steps (change meta first, re-copy, update the commit) at `contract/fixtures/SOURCE.txt:17` · provider meta
