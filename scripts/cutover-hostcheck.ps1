@@ -98,7 +98,7 @@ Read it like this (counts are since -Since):
   3  typescript_start_line >= 1 (only the TypeScript service logs it); failure_lines = 0, or read each printed line.
   3b introspect_posts > 0 (the callers and st-gateway's lane deriver), m2m_token_posts > 0 once automation-service has
      minted (its token lives 24 h, so a restart or a first mint is what shows it), vault_token_gets > 0 (st-gateway's token
-     fetch: with the signed-in /api/agent/v1/agent 200 from the probe it proves the vault route), m2m_mint_failures = 0.
+     fetch: with the operator's navigation waypoint check passing in the probe it proves the vault route), m2m_mint_failures = 0.
   4  automation-service: both counts 0 (no 401/403/503 from the M2M mint): part of the hard gate. ai-service is parked: NOT PROBED.
   5  every count 0.
   6  the SAME agent symbol as before the cutover (record the symbol, never a token).
