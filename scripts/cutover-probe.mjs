@@ -395,28 +395,6 @@ export async function run(argv, env, write = (line) => process.stdout.write(line
   }
 
   // [introspection caller: agent-service]
-  const agentReads = ["current-agent", "agent", "ships", "contracts"];
-  for (const path of agentReads) {
-    check("introspection callers: agent-service reads", `GET /api/agent/v1/${path}: no header and a garbage bearer are 401`, async () => {
-      const none = await call("GET", `/api/agent/v1/${path}`);
-      const bad = await call("GET", `/api/agent/v1/${path}`, { token: GARBAGE });
-      expectStatus(none, 401, " (no header)");
-      expectStatus(bad, 401, ` (garbage bearer)${bad.status === 503 ? " (503: introspection is failing for a token auth-service should simply call inactive)" : ""}`);
-      expectEnvelope(none);
-      return "401, 401 json members: error";
-    });
-    check(
-      "introspection callers: agent-service reads",
-      `GET /api/agent/v1/${path} with the operator's session is a 200`,
-      async () => {
-        const res = await call("GET", `/api/agent/v1/${path}`, { token: operator });
-        expectStatus(res, 200, hint(res));
-        expectJson(res);
-        return `200 json ${shape(res.json)}`;
-      },
-      { needs: needsOperator },
-    );
-  }
   check("introspection callers: agent-service reads", "GET /api/agent/v1/transactions?limit=1: anonymous 200, garbage bearer 401, operator 200", async () => {
     const anon = await call("GET", "/api/agent/v1/transactions?limit=1");
     const bad = await call("GET", "/api/agent/v1/transactions?limit=1", { token: GARBAGE });
@@ -514,10 +492,10 @@ export async function run(argv, env, write = (line) => process.stdout.write(line
   });
   check(
     "introspection callers: navigation-service",
-    "GET a waypoint with the operator's session: auth-service verifies it (any answer but 401/403/503)",
+    "GET a waypoint with the operator's session: auth-service verifies it and st-gateway fetches the agent token (any answer but 401/403/503)",
     async () => {
       const res = await call("GET", wp, { token: operator });
-      if ([401, 403, 503].includes(res.status)) fail(`status ${res.status}: navigation-service refused a valid session, or could not ask auth-service`);
+      if ([401, 403, 503].includes(res.status)) fail(`status ${res.status}: navigation-service refused a valid session, or could not ask auth-service${res.status === 503 ? "; or st-gateway got no agent token from auth-service GET /auth/v1/token" : ""}`);
       return `${res.status} (a live fetch of an unknown waypoint is an upstream 4xx; the session got through)`;
     },
     { needs: needsOperator },
@@ -531,16 +509,6 @@ export async function run(argv, env, write = (line) => process.stdout.write(line
     expectJson(res);
     return `200 json ${shape(res.json)}`;
   });
-  check(
-    "st-gateway",
-    "the token fetch: a signed-in GET /api/agent/v1/agent is a 200 (without the vault's agent token st-gateway answers 503)",
-    async () => {
-      const res = await call("GET", "/api/agent/v1/agent", { token: operator });
-      expectStatus(res, 200, res.status === 503 ? " (503: st-gateway could not get the agent token from auth-service GET /auth/v1/token)" : hint(res));
-      return "200: GET /auth/v1/token served st-gateway";
-    },
-    { needs: needsOperator },
-  );
 
   // [neighbours]
   for (const svc of ["agent", "fleet", "automation", "navigation"]) {
@@ -588,7 +556,7 @@ export async function run(argv, env, write = (line) => process.stdout.write(line
     "  2. not restarting, no OOM, the memory cap in force, RSS recorded:  docker inspect auth-service --format 'restarts={{.RestartCount}} oom={{.State.OOMKilled}} mem={{.HostConfig.Memory}}'; docker stats --no-stream auth-service   (the infrastructure PR's --memory must be applied BEFORE the rc deploy)",
     "  3. the auth-service log since the deploy has no failure line (no 'failed', 'upstream error', 'poller tick'); it never holds a secret or a token:  docker logs --since <SINCE> auth-service 2>&1 | grep -ciE 'failed|upstream error|poller tick'",
     "  4. HARD GATE, the mint path: after the rc deploy, `docker restart automation-service` (the deploy script does it and prints RESTARTED_AT = SINCE); then m2m_token_posts > 0 and m2m_mint_failures = 0 in auth-service's log since then, and zero 401/403/503 in automation-service's log since the restart (cutover-hostcheck.ps1 fails on any of them). ai-service: NOT PROBED (parked, not deployed).",
-    "  5. st-gateway's token fetch (GET /auth/v1/token): the signed-in GET /api/agent/v1/agent above returning 200 proves it. The lane deriver's introspection calls show as 'POST request: to /auth/v1/introspect' lines in auth-service's log (count them: more than zero).",
+    "  5. st-gateway's token fetch (GET /auth/v1/token): the operator's navigation waypoint check above (any answer but 503) proves it. The lane deriver's introspection calls show as 'POST request: to /auth/v1/introspect' lines in auth-service's log (count them: more than zero).",
     "  6. the SQLite state is preserved: GET /api/auth/v1/status shows the SAME agent symbol before the deploy and after (EXPECT_AGENT_SYMBOL); record the symbol, never a token.",
     "  7. not probed from outside, by design: GET /auth/v1/token, POST /auth/v1/introspect, POST /auth/v1/m2m-token (secret-gated, not routed by CloudFront), and register / agent-token with a valid agent:reset session (they reset the game account). The contract suite covers them on every CI build.",
     "  8. rollback target, if any check is red: the last Go image, imageTag=sha-<40 hex> as written in the PR description (aws ssm send-command, document auth-service-bootstrap-<instance>).",

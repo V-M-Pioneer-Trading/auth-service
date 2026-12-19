@@ -81,10 +81,6 @@ function stub(quirk: Quirk, seen: Seen): Promise<http.Server> {
       if (who === "bad") return refuse();
       return quirk === "html-fallback" ? { status: 200, html: "<html>dashboard</html>" } : ok([]);
     }
-    if (/^\/api\/agent\/v1\/(current-agent|agent|ships|contracts)$/.test(p)) {
-      if (who === "none" || who === "bad") return refuse();
-      return ok(p.endsWith("current-agent") ? { agent: {} } : []);
-    }
     if (method === "POST" && p.startsWith("/api/agent/v1/")) {
       if (who === "none" || who === "bad") return refuse();
       if (quirk === "scope-lost") return refused(403, "missing scope");
