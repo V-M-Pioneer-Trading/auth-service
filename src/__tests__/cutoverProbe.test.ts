@@ -10,6 +10,11 @@ import { pathToFileURL } from "node:url";
 // secret-gated routes and never sends a session that may carry agent:reset to register or agent-token.
 
 const script = path.join(__dirname, "..", "..", "scripts", "cutover-probe.mjs");
+
+// A test here starts one node process per probe run, up to five of them: about 1 s each on a machine busy with other work (measured
+// under twelve CPU burners and four jest workers: 3 to 5 s a test), over the 5 s default. The work is that long, so the bound is larger and fixed.
+jest.setTimeout(20_000);
+
 const part = (o: object): string => Buffer.from(JSON.stringify(o)).toString("base64url");
 const jwt = (payload: object): string => `${part({ alg: "RS256" })}.${part(payload)}.signature-part-EEEEEEEEEEEE`;
 // The operator holds agent:reset as well as fleet:control, as Max's own session does: it must never reach the reset routes.
@@ -258,26 +263,36 @@ describe("scripts/cutover-probe.mjs", () => {
   });
 
   it("the guard never lets OPERATOR_TOKEN near auth-service's own routes, however the path is spelled", async () => {
-    const check = (method: string, p: string, token: string | undefined): Promise<string> =>
-      new Promise((resolve) => {
-        const code = `import { checkRequest } from ${JSON.stringify(pathToFileURL(script).href)};
-          try { checkRequest(process.argv[1], process.argv[2], process.argv[3] || undefined, { operator: process.env.OP, noReset: process.env.NR, noResetSafe: true }); console.log("ALLOWED"); }
-          catch (e) { console.log("REFUSED " + e.message); }`;
-        execFile(process.execPath, ["--input-type=module", "-e", code, method, p, token ?? ""], { env: { PATH: process.env.PATH ?? "", OP: OPERATOR, NR: NO_RESET } }, (_e, out) => {
-          resolve(out.trim());
-        });
+    // One child process decides every request: a process of its own per request (24 of them) took the test past jest's 5 s on a slow machine.
+    const asked: [string, string, string | undefined][] = [
+      ...["/api/auth/v1/%72egister", "/api/auth/v1/register", "/api/auth/v1/agent-t%6fken", "/api/auth/v1/status", "/api/auth/health", "/auth/v1/token", "/api/agent/../auth/v1/register", "/api/agent/%2e%2e/auth/v1/status", "/api/agent%2Fv1/x", "/api/st-gateway/health"].map((p): [string, string, string | undefined] => ["POST", p, OPERATOR]),
+      ["GET", "/api/agent/v1/agent", OPERATOR],
+      ["GET", "/api/navigation/v1/waypoints/X1", OPERATOR],
+      ["POST", "/api/auth/v1/%72egister", undefined],
+      ["POST", "/api/auth/v1/%72egister", NO_RESET],
+      ["GET", "/api/agent/v1/agent", NO_RESET],
+      // the secret-gated routes are never called, with any token or none, encoded or not
+      ...["/auth/v1/%74oken", "/api/auth/v1/m2m-token", "/auth/v1/introspect"].map((p): [string, string, string | undefined] => ["POST", p, undefined]),
+    ];
+    const code = `import { checkRequest } from ${JSON.stringify(pathToFileURL(script).href)};
+      const out = JSON.parse(process.argv[1]).map(([method, p, token]) => {
+        try { checkRequest(method, p, token || undefined, { operator: process.env.OP, noReset: process.env.NR, noResetSafe: true }); return "ALLOWED"; }
+        catch (e) { return "REFUSED " + e.message; }
       });
-    for (const p of ["/api/auth/v1/%72egister", "/api/auth/v1/register", "/api/auth/v1/agent-t%6fken", "/api/auth/v1/status", "/api/auth/health", "/auth/v1/token", "/api/agent/../auth/v1/register", "/api/agent/%2e%2e/auth/v1/status", "/api/agent%2Fv1/x", "/api/st-gateway/health"]) {
-      expect(await check("POST", p, OPERATOR)).toMatch(/^REFUSED/);
-    }
+      console.log(JSON.stringify(out));`;
+    const answers = await new Promise<string[]>((resolve, reject) => {
+      execFile(process.execPath, ["--input-type=module", "-e", code, JSON.stringify(asked)], { env: { PATH: process.env.PATH ?? "", OP: OPERATOR, NR: NO_RESET } }, (err, out) => {
+        if (err) reject(new Error(err.message));
+        else resolve(JSON.parse(out) as string[]);
+      });
+    });
+    const refused = answers.slice(0, 10);
+    const rest = answers.slice(10);
+    for (const answer of refused) expect(answer).toMatch(/^REFUSED/);
     // the allowlisted prefixes still work, the refusal shapes of the reset routes still go out, spelled either way
-    expect(await check("GET", "/api/agent/v1/agent", OPERATOR)).toBe("ALLOWED");
-    expect(await check("GET", "/api/navigation/v1/waypoints/X1", OPERATOR)).toBe("ALLOWED");
-    expect(await check("POST", "/api/auth/v1/%72egister", undefined)).toBe("ALLOWED");
-    expect(await check("POST", "/api/auth/v1/%72egister", NO_RESET)).toBe("ALLOWED");
-    expect(await check("GET", "/api/agent/v1/agent", NO_RESET)).toMatch(/^REFUSED/);
-    // the secret-gated routes are never called, with any token or none, encoded or not
-    for (const p of ["/auth/v1/%74oken", "/api/auth/v1/m2m-token", "/auth/v1/introspect"]) expect(await check("POST", p, undefined)).toMatch(/^REFUSED/);
+    expect(rest.slice(0, 4)).toEqual(["ALLOWED", "ALLOWED", "ALLOWED", "ALLOWED"]);
+    expect(rest[4]).toMatch(/^REFUSED/);
+    for (const answer of rest.slice(5)) expect(answer).toMatch(/^REFUSED/);
   });
 
   it("fails when an empty-body write is accepted, or when the operator's scope did not reach agent-service", async () => {
