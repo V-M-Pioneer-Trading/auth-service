@@ -3,9 +3,11 @@
  * 110 ms, and for several hundred when it was many small keys, which stalls introspection for every other service.
  *
  * The compiled build (dist/, which `npm test` builds first) is what is measured, not the ts-jest transform of the
- * source, which runs this code about ten times slower. Each case is its best run, and its bound is several
- * times what the build takes on a development machine (most cases 5 to 20 times), so a loaded CI machine passes and only
- * a regression in kind (a quadratic or per-character cost) fails. Correctness of the decoder is vaultParity.test.ts's and the Go fuzz.
+ * source, which runs this code about ten times slower. Each case is its best run, and its bound is a multiple of the time
+ * one fixed linear pass over a buffer of the same size takes (UNIT), measured in the same stretch of the same process. The
+ * cases take 0.3 to 50 UNITs on a development machine; a bound in milliseconds failed on a slow or busy machine (meta#334),
+ * where the same bound in UNITs holds, because the machine slows UNIT as much as the decoder. So only a regression in kind
+ * (a quadratic, or a cost per character ten times what it is) fails; a constant factor under about two is not seen. Correctness of the decoder is vaultParity.test.ts's and the Go fuzz.
  */
 import { join } from "node:path";
 
@@ -31,27 +33,39 @@ function millis(f: () => void): number {
   return Number(process.hrtime.bigint() - t) / 1e6;
 }
 
+/** The bound of every case, in UNITs: the cases take 0.3 to 50 on a development machine, a quadratic body takes thousands. */
+const LIMIT = 100;
+
+const SCAN = new Uint8Array(MAX_OPERATOR_BODY).fill(1);
+/** Four passes over the bytes of a full body, summing them: the ruler a decoder's time is read against. */
+function scan(): number {
+  let sum = 0;
+  // eslint-disable-next-line @typescript-eslint/prefer-for-of -- for-of over a typed array runs about ten times slower, and the ruler is to be short
+  for (let pass = 0; pass < 4; pass++) for (let i = 0; i < SCAN.length; i++) sum += SCAN[i] ?? 0;
+  return sum;
+}
+
 const key = (n: number): string => `"k${String(n)}":0`;
 const INVALID_UTF8 = Buffer.concat([Buffer.from('{"accountToken":"'), Buffer.from("a\xff".repeat(MAX_OPERATOR_BODY / 4), "latin1"), Buffer.from('"}')]);
 
-/** Name, body, bound in ms. */
-const CASES: [string, Buffer, number][] = [
-  ["one long string", body('{"accountToken":"', "a", '"}'), 100],
-  ["a string of escapes", body('{"accountToken":"', `${BS}u00e9`, '"}'), 150],
-  ["a string of surrogate pairs", body('{"accountToken":"', `${BS}ud83d${BS}ude00`, '"}'), 150],
-  ["a string of raw multi-byte UTF-8", body('{"accountToken":"', "é\u{1F600}", '"}'), 100],
-  ["a string of invalid UTF-8, every other byte", INVALID_UTF8, 100],
-  ["an array of numbers", body('{"x":[', "1,", "1]}"), 150],
-  ["an array of objects", body('{"x":[', "{},", "{}]}"), 150],
-  ["an array of nulls", body('{"x":[', "null,", "null]}"), 100],
-  ["an array of true", body('{"x":[', "true,", "true]}"), 100],
-  ["an array of false", body('{"x":[', "false,", "false]}"), 100],
-  ["a key of null, repeated", body("{", '"k":null,', '"symbol":"b"}'), 100],
-  ["many unknown keys", body("{", '"k":1,', '"symbol":"b"}'), 100],
-  ["many distinct unknown keys", Buffer.from(`{${Array.from({ length: 60000 }, (_, i) => key(i)).join(",")},"symbol":"b"}`), 100],
-  ["one key repeated, folded", body("{", '"ACCOUNTTOKEN":"a",', '"symbol":"b"}'), 100],
-  ["a number of a million digits", body('{"x":', "9", "}"), 100],
-  ["whitespace", body("", " ", '{"accountToken":"a"}'), 100],
+/** Name, body. */
+const CASES: [string, Buffer][] = [
+  ["one long string", body('{"accountToken":"', "a", '"}')],
+  ["a string of escapes", body('{"accountToken":"', `${BS}u00e9`, '"}')],
+  ["a string of surrogate pairs", body('{"accountToken":"', `${BS}ud83d${BS}ude00`, '"}')],
+  ["a string of raw multi-byte UTF-8", body('{"accountToken":"', "é\u{1F600}", '"}')],
+  ["a string of invalid UTF-8, every other byte", INVALID_UTF8],
+  ["an array of numbers", body('{"x":[', "1,", "1]}")],
+  ["an array of objects", body('{"x":[', "{},", "{}]}")],
+  ["an array of nulls", body('{"x":[', "null,", "null]}")],
+  ["an array of true", body('{"x":[', "true,", "true]}")],
+  ["an array of false", body('{"x":[', "false,", "false]}")],
+  ["a key of null, repeated", body("{", '"k":null,', '"symbol":"b"}')],
+  ["many unknown keys", body("{", '"k":1,', '"symbol":"b"}')],
+  ["many distinct unknown keys", Buffer.from(`{${Array.from({ length: 60000 }, (_, i) => key(i)).join(",")},"symbol":"b"}`)],
+  ["one key repeated, folded", body("{", '"ACCOUNTTOKEN":"a",', '"symbol":"b"}')],
+  ["a number of a million digits", body('{"x":', "9", "}")],
+  ["whitespace", body("", " ", '{"accountToken":"a"}')],
 ];
 
 /**
@@ -66,13 +80,19 @@ function best(f: () => void, limit: number): number {
   return took;
 }
 
+/** The decoder's time in UNITs: its best run against the best run of scan(), taken just before it. */
+function units(f: () => void, limit: number): number {
+  const unit = best(scan, Infinity);
+  return best(f, limit * unit) / unit;
+}
+
 describe("decoding a body of the operator cap's size", () => {
-  it.each(CASES)("%s: decodeFirst", (_name, buf, limit) => {
+  it.each(CASES)("%s: decodeFirst", (_name, buf) => {
     expect(buf.length).toBeLessThanOrEqual(MAX_OPERATOR_BODY + 20);
-    expect(best(() => decodeFirst(buf, REGISTER, "api.registerRequest"), limit)).toBeLessThan(limit);
+    expect(units(() => decodeFirst(buf, REGISTER, "api.registerRequest"), LIMIT)).toBeLessThan(LIMIT);
   });
 
-  it.each(CASES)("%s: unmarshal", (_name, buf, limit) => {
+  it.each(CASES)("%s: unmarshal", (_name, buf) => {
     const run = (): void => {
       try {
         unmarshal(buf, REGISTERED, "spacetraders.rawRegisterResponse");
@@ -80,7 +100,7 @@ describe("decoding a body of the operator cap's size", () => {
         // a body that is not an answer of that shape fails; what is measured is the way there
       }
     };
-    expect(best(run, limit)).toBeLessThan(limit);
+    expect(units(run, LIMIT)).toBeLessThan(LIMIT);
   });
 
   it("an int field of a million digits is out of range without a BigInt of it", () => {
@@ -93,7 +113,7 @@ describe("decoding a body of the operator cap's size", () => {
         error = (err as Error).message;
       }
     };
-    expect(best(run, 40)).toBeLessThan(40);
+    expect(units(run, LIMIT)).toBeLessThan(LIMIT);
     expect(error).toMatch(/^json: cannot unmarshal number 9+ into Go struct field /);
   });
 
