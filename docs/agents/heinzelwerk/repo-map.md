@@ -39,7 +39,7 @@ Verified against 2d25f28 2026-10-29.
 ## Calls and called-by
 - Called by st-gateway for `/auth/v1/token`. `../st-gateway/src/authServiceClient.ts:65`
 - Every other service asks `/introspect` through clerk-client. `CLAUDE.md:78-79` (clerk-client is not a dependency here)
-- Vendored `contract/fixtures/introspection.json` = meta `../meta/fixtures/introspection.json`, fixture v7, meta f226e5f, sha256 pinned `contract/fixtures/SOURCE.txt:3-6`; asserted `src/__tests__/introspectionFixture.test.ts:204-212` and `contract/tests/introspect-fixture.test.ts`; `-text` in `.gitattributes:8`.
+- Vendored `contract/fixtures/introspection.json` = meta `../meta/fixtures/introspection.json`, fixture v7, meta f226e5f, sha256 pinned `contract/fixtures/SOURCE.txt:3-7`; asserted `src/__tests__/introspectionFixture.test.ts:204-212` and `contract/tests/introspect-fixture.test.ts`; `-text` in `.gitattributes:8`.
 - `openapi.json` written by `scripts/write-openapi.cjs` (`package.json:16`); synced to meta `../meta/openapi/auth-service.json` `.github/workflows/container.yml:302-307`.
 - Go parity fixtures: `src/__tests__/fixtures/SOURCE.txt:1-68`.
 
@@ -96,5 +96,5 @@ Verified against 2d25f28 2026-10-29.
 - `contract/README.md` secret-check, introspection and operator-route sections (L173-271): read when changing secret checks, introspection or operator routes.
 - `contract/README.md` poller, status and M2M sections (L272-340): read when changing the poller, status or M2M minting.
 - `contract/README.md` startup section (L341+): read when changing startup validation or logging.
-- `contract/fixtures/SOURCE.txt`: read when meta/fixtures/introspection.json changes (change meta first, re-copy, update commit/sha) or when bumping the fixture version (history, case totals 75).
+- `contract/fixtures/SOURCE.txt`: read when meta/fixtures/introspection.json changes (change meta first, re-copy, update commit, blob and sha256) or when bumping the fixture version (history, case totals 75).
 - `src/__tests__/fixtures/SOURCE.txt`: read when rebuilding go-written.db or re-recording Go parity verdicts.
