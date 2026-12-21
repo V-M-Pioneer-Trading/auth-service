@@ -3,6 +3,7 @@ introspection.json in this directory is a VERBATIM copy. Do not edit it here.
   original: meta/fixtures/introspection.json
             (V-M-Pioneer-Trading/meta, repo root `fixtures/introspection.json`)
   meta commit: f226e5f49b59d094a83a07fbb2f3caf3149a8d66 (2026-10-05, fixture version 7)
+  blob: f41e25d15cfeb115fb006543da23430a31cad278
   sha256: 95cb78d820dd3eb65f93eb91c379fac152924f1fa9b799bf01603c8f162cda2b
 
 The sha256 above is the hash of the LF bytes of introspection.json and is
@@ -14,7 +15,7 @@ the same bytes a Linux checkout has and the hash holds on both.
 
 The provenance lives in this sibling file rather than as a key inside the JSON
 so the copy stays byte-identical to the original and `diff` is the drift check.
-Change meta first, then re-copy and update the commit above.
+Change meta first, then re-copy and update the commit, blob and sha256 above.
 
 auth-service is the CENTER, not a calling service: the `cases` and
 `gatewayCases` describe what a *client* answers, which this repository does not
@@ -23,9 +24,10 @@ content type, body template, secret header, env var names) and every `center`
 object inside a case — those are this service's own output. See
 src/__tests__/introspectionFixture.test.ts and contract/tests/introspect-fixture.test.ts, which drive the center through all of them.
 
-The meta commit above is the head of meta pull request #108, "Fixture v7: a
-non-2xx answer is unavailable whatever its body says", merged with a merge
-commit so it lands on meta's main unchanged. Version 7's ten cases have the
+The meta commit is the one on meta's main that last changed
+fixtures/introspection.json: after a fixture pull request is merged, find it with
+`git -C ../meta fetch origin && git -C ../meta log -1 --format=%H origin/main -- fixtures/introspection.json`
+(no --first-parent), never a SHA copied from the pull request branch. Version 7's ten cases have the
 center answer 500, 401, 302, 503 or 404 with a valid active body. The center
 never sends an active body with a non-2xx, so both fixture tests classify them
 as client-only; a 401 is the center's own (callerSecret) only when its body is
