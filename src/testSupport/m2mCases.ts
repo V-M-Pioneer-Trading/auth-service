@@ -165,6 +165,7 @@ export const BODY_CASES: readonly string[] = [
   '{"token":"a.b.c"' + big(70_000, " ") + "}",
   `{"token":"${big(65_536 - 13, "t")}"}`,
   `{"token":"${big(65_536 - 12, "t")}"}`,
+  `{"token":"${big(65_536 - 11, "t")}"}`,
   big(65_536 - 17, " ") + '{"token":"a.b.c"}',
   big(65_536 - 18, " ") + '{"token":"a.b.c"}',
   '{"token":"a.b.c"}' + big(70_000, "x"),
