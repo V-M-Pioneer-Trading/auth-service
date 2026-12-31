@@ -344,7 +344,7 @@
             }
           }
         },
-        "description": "The agent token st-gateway injects on every upstream call. Gated by the shared secret, compared in constant time;\na secret in the query string is never read. With `afterUnauthorized=true` (exactly) a forced poll of SpaceTraders\nruns before the answer, at most once per 10 s process-wide, and may replace the token (a wipe re-registers).\n`503` text `no agent token configured` while nothing is stored or the stored token is empty. The token answer has\nno `Cache-Control`, as Go's had none: decision 23 allows `no-store` here, but 15 cases of the contract suite pin\nthe header's absence on this answer (only one accepts either), and contract/ is never edited by a port.",
+        "description": "The agent token st-gateway injects on every upstream call. Gated by the shared secret, compared in constant time;\na secret in the query string is never read. With `afterUnauthorized=true` (exactly) a forced poll of SpaceTraders\nruns before the answer, at most once per 10 s process-wide, and may replace the token (a wipe re-registers). A\ncaller that names the rejected token in `X-Rejected-Token-Sha256` gets no poll when the stored token is another one.\n`503` text `no agent token configured` while nothing is stored or the stored token is empty. The token answer has\nno `Cache-Control`, as Go's had none: decision 23 allows `no-store` here, but 15 cases of the contract suite pin\nthe header's absence on this answer (only one accepts either), and contract/ is never edited by a port.",
         "tags": [
           "vault"
         ],
@@ -363,6 +363,15 @@
             "description": "`true` when st-gateway just saw SpaceTraders answer 401.",
             "in": "query",
             "name": "afterUnauthorized",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "SHA-256, lower-case hex, of the token that got that 401.",
+            "in": "header",
+            "name": "X-Rejected-Token-Sha256",
             "required": false,
             "schema": {
               "type": "string"

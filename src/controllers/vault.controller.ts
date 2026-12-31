@@ -24,12 +24,14 @@ export class VaultController extends Controller {
   /**
    * The agent token st-gateway injects on every upstream call. Gated by the shared secret, compared in constant time;
    * a secret in the query string is never read. With `afterUnauthorized=true` (exactly) a forced poll of SpaceTraders
-   * runs before the answer, at most once per 10 s process-wide, and may replace the token (a wipe re-registers).
+   * runs before the answer, at most once per 10 s process-wide, and may replace the token (a wipe re-registers). A
+   * caller that names the rejected token in `X-Rejected-Token-Sha256` gets no poll when the stored token is another one.
    * `503` text `no agent token configured` while nothing is stored or the stored token is empty. The token answer has
    * no `Cache-Control`, as Go's had none: decision 23 allows `no-store` here, but 15 cases of the contract suite pin
    * the header's absence on this answer (only one accepts either), and contract/ is never edited by a port.
    * @param _secret AUTH_SERVICE_SHARED_SECRET. The first of repeated headers counts.
    * @param _afterUnauthorized `true` when st-gateway just saw SpaceTraders answer 401.
+   * @param _rejectedTokenSha256 SHA-256, lower-case hex, of the token that got that 401.
    */
   @Get("auth/v1/token")
   @SuccessResponse(200, "The agent token")
@@ -39,6 +41,7 @@ export class VaultController extends Controller {
     @Request() request: ExpressRequest,
     @Header("X-Auth-Service-Secret") _secret?: string,
     @Query("afterUnauthorized") _afterUnauthorized?: string,
+    @Header("X-Rejected-Token-Sha256") _rejectedTokenSha256?: string,
   ): Promise<AgentToken | VaultRefusal> {
     const answer = await getToken(request, vaultOf(request));
     if ("refusal" in answer) {

@@ -33,6 +33,8 @@ const callerGone = (req: IncomingMessage): boolean => req.socket.destroyed;
 
 /** The header st-gateway presents to `GET /auth/v1/token`. */
 export const VAULT_SECRET_HEADER = "X-Auth-Service-Secret";
+/** The SHA-256 (lower-case hex) of the agent token the game answered 401 to, sent with `afterUnauthorized=true`. */
+export const REJECTED_TOKEN_HEADER = "X-Rejected-Token-Sha256";
 /** The one scope this service enforces: Restore Token and Reset Agent. */
 export const SCOPE_AGENT_RESET = "agent:reset";
 
@@ -90,7 +92,9 @@ export async function getToken(req: IncomingMessage, deps: VaultDeps): Promise<{
   if (!vaultSecretOk(deps.sharedSecret, firstHeader(req, VAULT_SECRET_HEADER))) return { refusal: { status: 403, message: SHARED_SECRET_REQUIRED } };
   if (afterUnauthorized(req.url ?? "")) {
     try {
-      await deps.poller.pollNow();
+      // Anything but a SHA-256 is no report of which token it was: ignored, so it cannot hide a dead token.
+      const rejected = firstHeader(req, REJECTED_TOKEN_HEADER);
+      await deps.poller.pollNow(rejected !== undefined && /^[0-9a-f]{64}$/.test(rejected) ? rejected : undefined);
     } catch (err) {
       deps.log(`forced poll after 401 failed: ${describeError(err)}`);
     }

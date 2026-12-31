@@ -123,6 +123,10 @@ base)` for a Location (WHATWG reads `///h`, `/\h`, `http:\\h` as another host wh
 
 ## Deliberate differences from Go
 
+* A 401 report may name the rejected token (`X-Rejected-Token-Sha256`, sent by st-gateway with `afterUnauthorized=true`). A
+  report that names another token than the stored one polls nothing, so a 401 for a replaced token never marks the new one
+  as expired (meta#595). Without the header the report is judged as in Go. Never log the header's value.
+
 * Config is read before the database is opened (Go opens it first): an invalid configuration no longer creates `/data/auth.db`.
 * Slow callers are bounded (10 s for headers, 30 s for a request, 120 s idle); Go's `ListenAndServe` bounds none.
 * The request log line is written for every request, including the router's own 404/405 (Go logs matched routes only).

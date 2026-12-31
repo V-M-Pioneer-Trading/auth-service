@@ -11,6 +11,8 @@
  *  - **Forced polls** (`pollNow`, from `GET /auth/v1/token?afterUnauthorized=true`): at most one per 10 s, process-wide.
  *    The window is taken BEFORE the poll and kept whatever happens to it: a forced poll with no credential, or whose
  *    fetch fails, still opens it (contract README note 27). The first forced poll after start always goes through.
+ *  - **A 401 for a replaced token** says nothing about the stored one (meta#595): st-gateway names the token the game
+ *    rejected by its SHA-256, and a report that names another token than the stored one polls nothing.
  *  - **No overlapping polls, and no operator write inside one.** Every poll (scheduled, forced, the one after a
  *    registration) and both operator writes (Restore Token, Reset Agent) run on one queue (`exclusive`), so two never
  *    interleave their reads and writes of the row. Go ran them on separate goroutines, and two of those interleavings
@@ -22,6 +24,7 @@
  *
  * Nothing here logs a credential: errors are logged with `describeError`, which never carries upstream's body.
  */
+import { createHash } from "node:crypto";
 import { performance } from "node:perf_hooks";
 
 import type { Credential, VaultStore } from "./db/credential";
@@ -35,6 +38,10 @@ import { DAY_MS, nextPollInterval } from "./state/machine";
  * could otherwise turn a burst of 401s into a poll storm.
  */
 export const FORCED_POLL_COOLDOWN_MS = 10_000;
+
+/** True when a 401 report names a token other than the stored one. Without a name (undefined) it is never true. */
+const isReplaced = (rejectedSha256: string | undefined, credential: Credential | undefined): boolean =>
+  rejectedSha256 !== undefined && credential !== undefined && createHash("sha256").update(credential.agentToken).digest("hex") !== rejectedSha256;
 
 export interface PollerDeps {
   readonly store: VaultStore;
@@ -123,16 +130,18 @@ export class Poller {
    * PollNow: the out-of-cycle poll decision 7 requires. Inside the cooldown it returns at once without polling; outside
    * it takes the window first, then polls with `afterUnauthorized` (the only poll that can conclude APP_TOKEN_EXPIRED).
    */
-  pollNow(): Promise<void> {
+  pollNow(rejectedSha256?: string): Promise<void> {
+    // Before the window is taken: a report about a replaced token must not hold back one about the current token.
+    if (isReplaced(rejectedSha256, this.store.get())) return Promise.resolve();
     const now = this.monotonic();
     if (now - this.lastForced < FORCED_POLL_COOLDOWN_MS) return Promise.resolve();
     this.lastForced = now;
-    return this.tick(true);
+    return this.tick(true, rejectedSha256);
   }
 
   /** Tick, queued behind any poll or operator write in flight. Rejects with the poll's error. */
-  tick(afterUnauthorized: boolean): Promise<void> {
-    return this.exclusive(() => this.pollOnce(afterUnauthorized));
+  tick(afterUnauthorized: boolean, rejectedSha256?: string): Promise<void> {
+    return this.exclusive(() => this.pollOnce(afterUnauthorized, rejectedSha256));
   }
 
   /**
@@ -160,11 +169,13 @@ export class Poller {
    * schedule": only the former can conclude APP_TOKEN_EXPIRED, because an unchanged resetDate found on schedule says
    * nothing about whether the token still works.
    */
-  private async pollOnce(afterUnauthorized: boolean): Promise<void> {
+  private async pollOnce(afterUnauthorized: boolean, rejectedSha256?: string): Promise<void> {
     const now = this.now();
     const credential = this.store.get();
     // UNCONFIGURED: nothing to compare a fetched resetDate with yet.
     if (credential === undefined) return;
+    // Again here: a registration may have replaced the token while this waited on the queue.
+    if (isReplaced(rejectedSha256, credential)) return;
 
     const root = await this.upstream.getRoot(this.abort.signal);
     const stored = credential.resetDate;
