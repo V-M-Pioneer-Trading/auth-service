@@ -5,7 +5,7 @@
  * body. Raw sockets where supertest would hide what is on the wire (two headers of one name).
  */
 import type * as nodeCrypto from "node:crypto";
-import { createPublicKey, generateKeyPairSync, sign, timingSafeEqual } from "node:crypto";
+import { createHash, createPublicKey, generateKeyPairSync, sign, timingSafeEqual } from "node:crypto";
 import net from "node:net";
 import type { AddressInfo } from "node:net";
 import type { DatabaseSync } from "node:sqlite";
@@ -73,8 +73,7 @@ afterEach(async () => {
   for (const p of pollers.splice(0)) await p.stop();
 });
 
-function world(row: typeof REGISTERED | null = REGISTERED): World {
-  const db = openInMemory();
+function world(row: typeof REGISTERED | null = REGISTERED, db: DatabaseSync = openInMemory()): World {
   const store = sqliteVaultStore(db);
   if (row !== null) store.upsert(row, NOW);
   const upstream = new FakeUpstream();
@@ -277,6 +276,111 @@ describe("GET /auth/v1/token?afterUnauthorized=true: the forced poll", () => {
     w.monotonic.now += 10_000;
     await token(w, SHARED, "?afterUnauthorized=true");
     expect(w.upstream.rootCalls).toHaveLength(2);
+  });
+});
+
+describe("a 401 for a token that has been replaced (meta#595)", () => {
+  const OLD = "agent-token-sentinel";
+  /** The call st-gateway makes after a 401: it names the token the game rejected by its SHA-256. */
+  const report = (w: World, rejected: string) =>
+    token(w, SHARED, "?afterUnauthorized=true")
+      .set("X-Rejected-Token-Sha256", createHash("sha256").update(rejected).digest("hex"))
+      .then((r) => r);
+  const newUniverse = () => Promise.resolve(rootOf("2026-09-15", "2099-02-01T00:00:00Z"));
+  const expired = (w: World) => getCredential(w.db)?.tokenExpired;
+  const registered = { agentToken: "agent-token-1", agentSymbol: "UPSTREAM", credits: 0n };
+
+  it("after the scheduled poll registered again, leaves the new token valid, without asking the game", async () => {
+    const w = world();
+    w.upstream.root = newUniverse;
+    await w.poller.tick(false);
+    expectJson(await report(w, OLD), 200, { agentToken: "agent-token-1" });
+    expect(expired(w)).toBe(false);
+    expect(w.upstream.rootCalls).toHaveLength(1);
+    expectJson(await token(w), 200, { agentToken: "agent-token-1" });
+  });
+
+  it("does not use up the 10 s window: a dead new token is flagged at once, also right after the registration", async () => {
+    const w = world();
+    w.upstream.root = newUniverse;
+    await w.poller.tick(false);
+    await report(w, OLD);
+    expectJson(await report(w, "agent-token-1"), 200, { agentToken: "agent-token-1" });
+    expect(expired(w)).toBe(true);
+  });
+
+  it("two at once flag nothing", async () => {
+    const w = world();
+    w.upstream.root = newUniverse;
+    await w.poller.tick(false);
+    await Promise.all([report(w, OLD), report(w, OLD)]);
+    expect(expired(w)).toBe(false);
+  });
+
+  it("arriving while the registration is still running, flags nothing", async () => {
+    const w = world();
+    w.upstream.root = newUniverse;
+    const slow = deferred<RegisterResult>();
+    w.upstream.registration = () => slow.promise;
+    const scheduled = w.poller.tick(false);
+    await waitFor(() => w.upstream.registerCalls.length === 1);
+    const answered = report(w, OLD);
+    await new Promise((r) => setTimeout(r, 50));
+    slow.resolve(registered);
+    await scheduled;
+    expectJson(await answered, 200, { agentToken: "agent-token-1" });
+    expect(expired(w)).toBe(false);
+  });
+
+  it("arriving while Reset Agent is running (no resetDate stored yet), flags nothing", async () => {
+    const w = world();
+    const slow = deferred<RegisterResult>();
+    w.upstream.registration = () => slow.promise;
+    const reset = request(w.app)
+      .post("/api/auth/v1/register")
+      .set("Authorization", `Bearer ${jwt()}`)
+      .send(JSON.stringify({ accountToken: "a", symbol: "s", faction: "f" }))
+      .then((r) => r);
+    await waitFor(() => w.upstream.registerCalls.length === 1);
+    const answered = report(w, OLD);
+    await new Promise((r) => setTimeout(r, 50));
+    slow.resolve(registered);
+    expect((await reset).status).toBe(200);
+    await answered;
+    expect(getCredential(w.db)).toMatchObject({ agentToken: "agent-token-1", tokenExpired: false });
+  });
+
+  it("after Restore Token leaves the restored token valid", async () => {
+    const w = world();
+    expectJson(await request(w.app).post("/api/auth/v1/agent-token").set("Authorization", `Bearer ${jwt()}`).send('{"agentToken":"restored"}'), 200, { status: "restored" });
+    expectJson(await report(w, OLD), 200, { agentToken: "restored" });
+    expect(expired(w)).toBe(false);
+  });
+
+  it("after a restart on the same database is still recognized", async () => {
+    const before = world();
+    before.upstream.root = newUniverse;
+    await before.poller.tick(false);
+    const after = world(null, before.db);
+    after.upstream.root = newUniverse;
+    await report(after, OLD);
+    expect(expired(after)).toBe(false);
+  });
+
+  it("while the registration failed, the token is still the current one: the registration is retried, nothing flagged", async () => {
+    const w = world();
+    w.upstream.root = newUniverse;
+    w.upstream.registration = () => Promise.reject(new TransportError("POST /register", new Error("x")));
+    await expect(w.poller.tick(false)).rejects.toThrow();
+    await report(w, OLD);
+    expect(w.upstream.registerCalls).toHaveLength(2);
+    expect(expired(w)).toBe(false);
+  });
+
+  it.each(["", "abc", "Z".repeat(64), "a".repeat(63)])("a header that is no SHA-256 (%j) is ignored: a dead token is not hidden", async (value) => {
+    const w = world();
+    await token(w, SHARED, "?afterUnauthorized=true").set("X-Rejected-Token-Sha256", value);
+    expect(expired(w)).toBe(true);
   });
 });
 
